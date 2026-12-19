@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lily Bouquet — Animated</title>
+<style>
+  *{box-sizing:border-box} html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#050505;color:#eee;font-family:Consolas,monospace}
+  #stage{position:fixed;inset:0} canvas{display:block;width:100%;height:100%}
+  .hud{position:fixed;left:22px;bottom:22px;color:#bdbdbd;font-size:12px;line-height:1.8;letter-spacing:.04em;pointer-events:none;text-shadow:0 1px 8px #000}
+  .hud strong{color:#eee;font-weight:600}.controls{position:fixed;right:16px;top:16px;display:flex;gap:8px}
+  button{border:1px solid #ffffff30;background:#171017cc;color:#f8dce8;padding:10px 14px;border-radius:999px;font:12px Consolas,monospace;backdrop-filter:blur(8px)}
+  button:active{transform:scale(.97)} .hint{position:fixed;top:18px;left:18px;color:#ffffff80;font-size:11px}
+  #loading{position:fixed;inset:0;display:grid;place-items:center;background:#050505;color:#f5bfd3;font-size:13px;letter-spacing:.15em;transition:opacity .5s}
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<div class="hint">LILY BOUQUET · 3D ANIMATION</div>
+<div class="controls"><button id="pause">DURAKLAT</button><button id="restart">BAŞTAN</button></div>
+<div class="hud"><strong>halilcolak.dev</strong><br><span id="stats">rotation 000.00° · bloom 0%</span><br>lily · roses · morpho butterfly</div>
+<div id="loading">BUKET HAZIRLANIYOR…</div>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x050505);
+const camera = new THREE.PerspectiveCamera(34, innerWidth/innerHeight, .1, 100);
+camera.position.set(0, 1.1, 14.5);
+const renderer = new THREE.WebGLRenderer({antialias:true, alpha:false});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(innerWidth,innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.25;
+document.querySelector('#stage').appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xffe9f2,0x18301d,2.0));
+const key = new THREE.DirectionalLight(0xffd8e7,3.2); key.position.set(-5,8,7); scene.add(key);
+const rim = new THREE.PointLight(0x6dbdff,18,30); rim.position.set(5,3,-5); scene.add(rim);
+const fill = new THREE.PointLight(0xff8bb8,8,20); fill.position.set(-5,-1,5); scene.add(fill);
+
+const bouquet = new THREE.Group(); scene.add(bouquet);
+const flowerGroup = new THREE.Group(); bouquet.add(flowerGroup);
+const stems = new THREE.Group(); bouquet.add(stems);
+const green = new THREE.MeshStandardMaterial({color:0x315c32,roughness:.8});
+const leafMat = new THREE.MeshStandardMaterial({color:0x477b3d,roughness:.65,side:THREE.DoubleSide});
+const pinks = [0xf49aaa,0xf7c6cf,0xe96f9d,0xf5d7c5,0xffe8ec];
+const roseMats = pinks.map(c=>new THREE.MeshStandardMaterial({color:c,roughness:.55,side:THREE.DoubleSide}));
+const lilyWhite = new THREE.MeshStandardMaterial({color:0xffedf4,roughness:.48,side:THREE.DoubleSide});
+const lilyPink = new THREE.MeshStandardMaterial({color:0xf36aa5,roughness:.5,side:THREE.DoubleSide});
+const lilyDeep = new THREE.MeshStandardMaterial({color:0x9e164e,roughness:.55,side:THREE.DoubleSide});
+const gold = new THREE.MeshStandardMaterial({color:0xd7c68b,metalness:.25,roughness:.4});
+const anther = new THREE.MeshStandardMaterial({color:0x9d421b,roughness:.55});
+const paperMat = new THREE.MeshStandardMaterial({color:0xe69bad,roughness:.82,side:THREE.DoubleSide});
+const ribbonMat = new THREE.MeshStandardMaterial({color:0xffe5df,roughness:.48,side:THREE.DoubleSide});
+
+function mesh(geo,mat,parent,pos,rot){const m=new THREE.Mesh(geo,mat);if(pos)m.position.set(...pos);if(rot)m.rotation.set(...rot);if(parent)parent.add(m);return m}
+function tube(points,r,mat,parent){const curve=new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p)));return mesh(new THREE.TubeGeometry(curve,40,r,8,false),mat,parent)}
+function makePetal(length,width,material,curve=0){
+  const verts=[],idx=[],uv=[];
+  const rows=24,cols=14;
+  for(let i=0;i<=rows;i++){const s=i/rows;for(let j=0;j<=cols;j++){
+    const v=j/cols*2-1, w=width*Math.pow(Math.sin(Math.PI*s),.72)*(1-.16*Math.abs(v));
+    verts.push(v*w, length*s, curve*s*s + .11*v*v*Math.sin(Math.PI*s));
+    uv.push(j/cols,s);
+  }}
+  for(let i=0;i<rows;i++)for(let j=0;j<cols;j++){let a=i*(cols+1)+j,b=a+cols+1;idx.push(a,b,a+1,b,b+1,a+1)}
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(verts,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.setIndex(idx);g.computeVertexNormals();
+  return mesh(g,material,null);
+}
+function addLily(position,scale,tilt,phase){
+  const g=new THREE.Group();g.position.set(...position);g.rotation.set(tilt[0],tilt[1],tilt[2]);g.scale.setScalar(scale);flowerGroup.add(g);
+  const petals=[];
+  for(let i=0;i<6;i++){
+    const p=makePetal(1.35,.32,i%2?lilyPink:lilyWhite,-.10);
+    p.rotation.y=i*Math.PI/3;p.rotation.x=-.15;p.position.y=-.05;g.add(p);petals.push(p);
+    // inner pink throat accent
+    const stripe=makePetal(.72,.055,lilyDeep,-.04);stripe.rotation.y=i*Math.PI/3;stripe.position.y=.02;g.add(stripe);
+  }
+  for(let i=0;i<6;i++){
+    const a=i*Math.PI/3+.25, end=[Math.cos(a)*.48, .82, Math.sin(a)*.48];
+    tube([[0,.05,0],[Math.cos(a)*.18,.35,Math.sin(a)*.18],end],.018,gold,g);
+    mesh(new THREE.SphereGeometry(.055,10,8),anther,g,end);
+  }
+  tube([[0,.03,0],[0,.48,0],[.03,1.03,.02]],.025,gold,g);
+  mesh(new THREE.SphereGeometry(.085,12,10),new THREE.MeshStandardMaterial({color:0xa75a86}),g,[.03,1.03,.02]);
+  g.userData={petals,phase};return g;
+}
+function addRose(position,scale,cream=false){
+  const g=new THREE.Group();g.position.set(...position);g.scale.setScalar(scale);flowerGroup.add(g);
+  const mat=cream?roseMats[3]:roseMats[0], dark=cream?roseMats[4]:roseMats[2];
+  // Layered curled petals, each a softly cupped leaf-like mesh
+  for(let layer=0;layer<4;layer++){
+    const count=layer===0?5:6;
+    for(let i=0;i<count;i++){
+      const p=makePetal(.48+layer*.045,.24-layer*.025,(i+layer)%3===0?dark:mat,.22+layer*.035);
+      const a=(i/count)*Math.PI*2+layer*.42;
+      p.rotation.set(-.25+layer*.12,a,Math.sin(a)*.12);
+      p.position.set(Math.cos(a)*(.06+layer*.095),.02+layer*.075,Math.sin(a)*(.06+layer*.095));
+      g.add(p);
+    }
+  }
+  const center=mesh(new THREE.SphereGeometry(.16,16,12),mat,g,[0,.17,0]);center.scale.set(1,.7,1);
+  return g;
+}
+function addLeaf(start,angle,len=1.25){
+  const group=new THREE.Group();group.position.set(...start);group.rotation.y=angle;stems.add(group);
+  tube([[0,0,0],[0,len*.45,.02],[0,len,0]],.018,green,group);
+  const geo=new THREE.SphereGeometry(1,16,12);const leaf=mesh(geo,leafMat,group,[0,len*.48,.04]);
+  leaf.scale.set(.15,len*.53,.045);leaf.rotation.z=.18;return group;
+}
+// Bouquet stems and foliage
+for(let i=0;i<13;i++){const a=i*Math.PI*2/13;const x=Math.cos(a)*.45,z=Math.sin(a)*.45;
+  tube([[x,-4.1,z],[x*.75,-2.2,z*.75],[x*.45,.3,z*.45]],.025,green,stems);
+}
+for(let i=0;i<24;i++){const a=i*2.399;const y=-2.6+(i%6)*.42;addLeaf([Math.cos(a)*.35,y,Math.sin(a)*.35],a,.85+(i%3)*.18)}
+// Lilies arranged in two crowns
+const lilySpecs=[
+ [[-1.25,2.55,.1],.92,[-.25,0,-.35]], [[0,2.9,.15],1.02,[-.12,0,0]], [[1.25,2.5,.1],.92,[-.22,0,.35]],
+ [[-2.05,1.5,.1],.86,[-.38,0,-.48]], [[-.72,1.8,.4],.96,[-.2,0,-.18]], [[.75,1.85,.4],.96,[-.2,0,.18]], [[2.05,1.5,.1],.86,[-.38,0,.48]],
+ [[-.25,.65,.6],.88,[-.3,0,-.08]], [[1.45,.55,.25],.82,[-.32,0,.3]]
+];
+const lilies=lilySpecs.map((s,i)=>addLily(s[0],s[1],s[2],i*.8));
+// Roses distributed between lilies
+const roseSpecs=[
+ [-2.2,.25,.3],[-1.55,.7,.55],[-.95,.2,.65],[-.25,.35,.75],[.45,.35,.72],[1.05,.25,.55],[1.9,.15,.25],
+ [-1.7,-.65,.45],[-.8,-.85,.6],[.25,-.8,.65],[1.35,-.65,.45],[-.35,1.15,.55],[.85,1.2,.5]
+];
+roseSpecs.forEach((p,i)=>addRose(p,.48+(i%3)*.035,i%5===0));
+// Wrapper: tapered cone-like paper shell
+const paper=mesh(new THREE.CylinderGeometry(.52,2.55,4.1,64,1,true,0,Math.PI*2),paperMat,bouquet,[0,-2.45,0]);
+paper.rotation.x=Math.PI;
+const collar=mesh(new THREE.TorusGeometry(.54,.055,10,64),ribbonMat,bouquet,[0,-.48,0]);collar.rotation.x=Math.PI/2;
+// Bow loops and tails
+function ribbonCurve(points,width){const c=new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p)));return mesh(new THREE.TubeGeometry(c,50,width,8,false),ribbonMat,bouquet)}
+ribbonCurve([[0,-2.55,.55],[-.55,-1.95,.65],[-1.15,-1.9,.55],[-.85,-2.55,.65],[0,-2.55,.55]],.085);
+ribbonCurve([[0,-2.55,.55],[.55,-1.95,.65],[1.15,-1.9,.55],[.85,-2.55,.65],[0,-2.55,.55]],.085);
+ribbonCurve([[0,-2.55,.55],[-.2,-3.1,.62],[-.5,-3.85,.55]],.075);
+ribbonCurve([[0,-2.55,.55],[.2,-3.1,.62],[.55,-3.85,.55]],.075);
+mesh(new THREE.SphereGeometry(.16,16,12),ribbonMat,bouquet,[0,-2.55,.62]);
+
+// Morpho-style blue butterfly with animated wings
+const butterfly=new THREE.Group();scene.add(butterfly);
+const bodyMat=new THREE.MeshStandardMaterial({color:0x59443e,roughness:.6});
+mesh(new THREE.CapsuleGeometry(.045,.48,5,8),bodyMat,butterfly,[0,0,0]);
+const blue=new THREE.MeshStandardMaterial({color:0x237df4,metalness:.12,roughness:.34,side:THREE.DoubleSide});
+const pale=new THREE.MeshStandardMaterial({color:0x8ee8ff,roughness:.35,side:THREE.DoubleSide});
+const edge=new THREE.MeshStandardMaterial({color:0x111c4c,roughness:.55,side:THREE.DoubleSide});
+function wingShape(sign){
+ const shape=new THREE.Shape();shape.moveTo(0,0);shape.bezierCurveTo(sign*.15,.48,sign*.72,.75,sign*.68,.25);shape.bezierCurveTo(sign*.66,-.05,sign*.42,-.25,0,-.12);
+ const geo=new THREE.ShapeGeometry(shape,24);const w=mesh(geo,blue,butterfly,[0,0,0]);w.userData.sign=sign;return w;
+}
+const wings=[wingShape(-1),wingShape(1)];
+wings.forEach((w,i)=>{w.material=blue;});
+const dust=new THREE.Group();scene.add(dust);
+for(let i=0;i<100;i++){const d=mesh(new THREE.SphereGeometry(.012+Math.random()*.012,5,5),new THREE.MeshBasicMaterial({color:0x91dfff,transparent:true,opacity:.45}),dust,[ (Math.random()-.5)*7,Math.random()*7-2,(Math.random()-.5)*3 ]);d.userData.speed=.3+Math.random()*.7;}
+
+let start=performance.now(), paused=false, elapsed=0;
+const pauseBtn=document.querySelector('#pause');
+pauseBtn.onclick=()=>{paused=!paused;pauseBtn.textContent=paused?'DEVAM ET':'DURAKLAT'};
+document.querySelector('#restart').onclick=()=>{start=performance.now();elapsed=0;};
+function animate(now){
+ requestAnimationFrame(animate);
+ if(!paused) elapsed=(now-start)/1000;
+ const intro=Math.min(1,elapsed/4), phase=Math.max(0,(elapsed-4)/11)*Math.PI*2;
+ const bloom=THREE.MathUtils.smoothstep(intro,.18,1);
+ bouquet.rotation.y=.28+phase*.25+Math.sin(phase)*.12;
+ bouquet.rotation.x=Math.sin(phase*.5)*.035;
+ bouquet.position.y=-.1+Math.sin(elapsed*1.2)*.035;
+ lilies.forEach((l,i)=>{const b=THREE.MathUtils.smoothstep(elapsed/15-i*.018,.45,1);l.scale.setScalar(l.userData.base||l.scale.x);l.rotation.z+=Math.sin(elapsed*1.1+l.userData.phase)*.00025; l.userData.petals.forEach(p=>{p.rotation.x+=Math.sin(elapsed*1.2+i)*.00008;});});
+ butterfly.position.set(2.45*Math.sin(phase)-.2,2.0+.28*Math.sin(phase*2),1.7*Math.cos(phase));
+ butterfly.rotation.y=-Math.atan2(Math.cos(phase),-Math.sin(phase));
+ const flap=Math.sin(elapsed*17)*.55;
+ wings[0].rotation.y=-flap;wings[1].rotation.y=flap;
+ wings[0].rotation.z=.08;wings[1].rotation.z=-.08;
+ dust.rotation.y=elapsed*.025;
+ camera.position.x=Math.sin(phase*.5)*.22;camera.lookAt(0,-.25,0);
+ document.querySelector('#stats').textContent=`rotation ${((phase*180/Math.PI)%360).toFixed(2)}° · bloom ${Math.round(bloom*100)}%`;
+ renderer.render(scene,camera);
+ if(elapsed<4) bouquet.scale.setScalar(.86+.14*intro);
+}
+requestAnimationFrame(animate);
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
+setTimeout(()=>{const l=document.querySelector('#loading');l.style.opacity=0;setTimeout(()=>l.remove(),550)},900);
+</script>
+</body>
+</html>
